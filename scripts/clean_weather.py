@@ -1,5 +1,11 @@
 """Clean NOAA weather downloads into analysis-ready tables (all temperatures in deg C, times in UTC).
 
+What it does:
+  1. Hourly: removes values that failed NOAA's quality control or are physically impossible,
+     rounds each report to the nearest hour, and keeps one report per station-hour.
+  2. Daily: converts Tmax/Tmin from deg F to deg C and drops days with Tmax below Tmin.
+  3. Saves both tables plus a table of how complete each station-year is.
+
 Inputs  (from download_noaa.py):
     data/raw/ghcnh/{STATION}_{YEAR}.psv     hourly GHCNh files
     data/raw/ghcnd/{STATION}_daily.csv      daily Tmax/Tmin (deg F from the NOAA API)
@@ -17,10 +23,12 @@ from pathlib import Path
 
 import pandas as pd
 
+# Input folders (from download_noaa.py) and output folder.
 HOURLY_DIR = Path("data/raw/ghcnh")
 DAILY_DIR = Path("data/raw/ghcnd")
 OUT_DIR = Path("data/cleaned")
 
+# The four hourly variables we keep, and the shorter names used in the output.
 VARS = {  # GHCNh column -> output column
     "temperature": "temp_c",
     "dew_point_temperature": "dewpoint_c",
@@ -32,6 +40,7 @@ VARS = {  # GHCNh column -> output column
 # accepted/corrected; drop suspect (2, 6) and erroneous (3, 7) values. Any code not
 # listed here is also dropped and reported, so nothing unexpected slips through.
 GOOD_QC = {"0", "1", "4", "5", "9", "A", "C", "I", "M", "P", "R", "U"}
+# RH and wet-bulb are calculated by NOAA from temperature and dewpoint (not measured).
 DERIVED = {"relative_humidity", "wet_bulb_temperature"}
 
 # Physical plausibility limits, deg C. A few impossible values passed NOAA's QC
@@ -40,7 +49,9 @@ TEMP_LIMITS = (-45.0, 45.0)
 DEWPOINT_LIMITS = (-60.0, 35.0)
 DEWPOINT_MAX_ABOVE_TEMP = 1.0   # dewpoint cannot exceed air temperature (1 C allows rounding)
 
-# Routine hourly reports are preferred over specials when two reports fall in the same hour.
+# Report types that count as 'routine' (regular hourly observations). Anything else
+# (e.g. FM-16 'special' reports during changing weather) is used only if no routine
+# report exists for that hour.
 ROUTINE = {"FM15", "SAO", "SYSA", "FM12", "SYMT", "AUTO", "SY-MT", "SY-SA"}
 
 
@@ -52,13 +63,19 @@ def _qc(code: pd.Series) -> pd.Series:
 
 
 def clean_hourly_file(path: Path, rejected: dict) -> pd.DataFrame:
+    """Clean one station-year GHCNh file and return its good hourly reports."""
+    # Keep only the columns we need: station, time, report type, and each variable with
+    # its quality-control (QC) code.
     usecols = ["STATION", "DATE", "temperature_Report_Type"]
     for v in VARS:
         usecols += [v, f"{v}_Quality_Code"]
+    # GHCNh files are pipe-separated ('|'). Read only the columns listed above.
     df = pd.read_csv(path, sep="|", usecols=usecols, low_memory=False)
 
     # Blank out values that failed QC, variable by variable. RH and wet bulb are derived
     # by NCEI from temperature/dewpoint and usually carry no QC code, so blank is OK for them.
+    # 'rejected' is a running tally of dropped values by variable and code; build_hourly()
+    # prints it at the end.
     for v in VARS:
         qc = _qc(df[f"{v}_Quality_Code"])
         ok = GOOD_QC | ({""} if v in DERIVED else set())
@@ -83,6 +100,7 @@ def clean_hourly_file(path: Path, rejected: dict) -> pd.DataFrame:
     inputs_bad = df["temperature"].isna() | df["dew_point_temperature"].isna()
     df.loc[inputs_bad, list(DERIVED)] = pd.NA
 
+    # Drop reports with no valid temperature (temperature is required for everything).
     df = df[df["temperature"].notna()].copy()
     if df.empty:
         return df
@@ -91,8 +109,10 @@ def clean_hourly_file(path: Path, rejected: dict) -> pd.DataFrame:
     t = pd.to_datetime(df["DATE"], utc=True)
     df["time_utc"] = t.dt.round("h")
     df["minutes_off_hour"] = ((t - df["time_utc"]).dt.total_seconds() / 60).round().astype(int)
+    # Mark non-routine reports so one_per_hour() can prefer routine ones.
     df["_special"] = ~df["temperature_Report_Type"].astype(str).str.strip().isin(ROUTINE)
 
+    # Rename to the short output names and make sure the values are numbers.
     out = df.rename(columns={"STATION": "station", **VARS})
     out = out[["time_utc", "station", *VARS.values(), "minutes_off_hour", "_special"]]
     for c in VARS.values():
@@ -101,8 +121,10 @@ def clean_hourly_file(path: Path, rejected: dict) -> pd.DataFrame:
 
 
 def one_per_hour(df: pd.DataFrame) -> pd.DataFrame:
-    """Keep one report per station-hour: closest to the top of the hour, routine before special.
-    Done after combining years so a 23:51 report on Dec 31 doesn't collide with the next file."""
+    """Keep one report per station-hour: closest to the top of the hour, routine before special."""
+    # Sort so the best report for each hour comes first (smallest distance from the top of
+    # the hour, then routine before special), then keep only that first one. This runs after
+    # all years are combined, so a 23:51 report on Dec 31 can't collide with the next file.
     df = df.assign(_dist=df["minutes_off_hour"].abs())
     df = (df.sort_values(["station", "time_utc", "_dist", "_special"])
             .drop_duplicates(["station", "time_utc"], keep="first"))
@@ -110,12 +132,14 @@ def one_per_hour(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def build_hourly() -> None:
+    """Clean every hourly file, combine them into one table, and save it."""
     files = sorted(HOURLY_DIR.glob("*.psv"))
     if not files:
         print(f"No hourly files in {HOURLY_DIR}; skipping hourly.")
         return
     rejected: dict = {}
     parts = []
+    # Clean files one at a time and print progress every 25 files.
     for i, f in enumerate(files, 1):
         parts.append(clean_hourly_file(f, rejected))
         if i % 25 == 0 or i == len(files):
@@ -146,6 +170,7 @@ def build_hourly() -> None:
 
 
 def build_daily() -> None:
+    """Combine the daily Tmax/Tmin files, convert deg F to deg C, and save."""
     files = sorted(DAILY_DIR.glob("*_daily.csv"))
     if not files:
         print(f"No daily files in {DAILY_DIR}; skipping daily.")
@@ -156,6 +181,7 @@ def build_daily() -> None:
     # NOAA API returned deg F (units=standard); convert to deg C for consistency.
     df["tmax_c"] = ((pd.to_numeric(df["TMAX"], errors="coerce") - 32) * 5 / 9).round(2)
     df["tmin_c"] = ((pd.to_numeric(df["TMIN"], errors="coerce") - 32) * 5 / 9).round(2)
+    # A day's maximum can't be lower than its minimum; blank both values if it is.
     bad = df["tmax_c"] < df["tmin_c"]
     if bad.any():
         print(f"Dropping {bad.sum()} days with Tmax < Tmin")
@@ -167,6 +193,7 @@ def build_daily() -> None:
     print(f"Saved {OUT_DIR / 'weather_daily.parquet'}\n{span}")
 
 
+# Runs when this file is run directly: daily first (fast), then hourly (several minutes).
 if __name__ == "__main__":
     build_daily()
     build_hourly()

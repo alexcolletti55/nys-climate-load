@@ -1,7 +1,11 @@
 # Climate-Driven Temperature and Humidity Effects on New York State Electricity Demand
 
 EN.530.637 Energy Meteorology, Johns Hopkins University, Fall 2026 semester project
+<<<<<<< HEAD
 Author: Alex Colletti
+=======
+Alex Colletti
+>>>>>>> e71b881 (Add code comments, results column guide, CSV export; rename output columns)
 
 This project measures how much New York's electricity demand depends on temperature and
 humidity, how the weather that drives demand has changed since the mid-20th century, and how
@@ -94,6 +98,7 @@ of earlier steps, so any step can be re-run on its own.
 | Clean | `python scripts/build_nyiso_hourly.py` | `data/raw/nyiso/` | `data/cleaned/nyiso_hourly_load.parquet` (+ log of removed values) | ~3 min |
 | Clean | `python scripts/clean_weather.py` | `data/raw/ghcnh/`, `ghcnd/` | `data/cleaned/weather_hourly.parquet`, `weather_daily.parquet` | ~10 min |
 | Clean | `python scripts/clean_mesonet.py` | `data/raw/nysm/` | `data/cleaned/mesonet_hourly/`, `mesonet_stations.csv` | ~15 min |
+| View (optional) | `python scripts/export_csv.py` | `data/cleaned/` | `data/cleaned/csv/`: CSV copies of the cleaned data for Excel (local-time column, station names; NOAA hourly split by station). Not used by the analysis | ~10 min |
 | Merge | `python scripts/build_zone_daily.py` | `data/cleaned/` | `data/processed/zone_daily.parquet` (+ `.csv`), `zone_hourly.parquet` | ~1 min |
 | RQ 1 | `python scripts/climate_trends.py` | `data/cleaned/` | `results/climate_*.csv`, `figures/climate_trends.png` | <1 min |
 | Data check | `python scripts/check_dewpoint.py` | `data/cleaned/` | `results/dewpoint_check_*.csv`, `figures/dewpoint_check.png` | <1 min |
@@ -101,7 +106,7 @@ of earlier steps, so any step can be re-run on its own.
 | RQ 3 | `python scripts/projections.py` | `data/processed/` | `results/projections_summary.csv`, 2 figures | <1 min |
 | Robustness | `python scripts/mesonet_comparison.py` | `data/processed/`, `data/cleaned/` | `results/mesonet_*.csv`, 2 figures | ~1 min |
 
-\*Approximate times on a laptop.
+\*Approximate times on a laptop. Column definitions for every table in `results/` are in [results/README.md](results/README.md).
 
 ## Methods in brief
 - **Cleaning:** NOAA quality codes plus physical limits (e.g., dewpoint ≤ temperature); one weather report per hour; NYISO impossible spikes and dropouts removed and logged; all times converted to UTC; outages (2003 blackout, Hurricane Irene, Superstorm Sandy) and the spring-2020 COVID lockdown are **flagged**, not deleted, and left out of model fitting.

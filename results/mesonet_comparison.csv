@@ -1,4 +1,4 @@
-zone,version,model,n_days,stations,cool_balance_c,heat_balance_c,dewpoint_threshold_c,cooling_mw_per_c,ci95_low,ci95_high,cooling_pct_of_summer_peak_per_c,pct_ci95_halfwidth,r2_full,test_rmse_mw,test_rmse_pct,test_top5_rmse_mw,test_top5_rmse_pct,test_top5_bias_mw
+zone,version,model,n_days,stations,cooling_balance_point_c,heating_balance_point_c,humidity_dewpoint_threshold_c,cooling_sensitivity_mw_per_c,cooling_sensitivity_ci95_low,cooling_sensitivity_ci95_high,cooling_sensitivity_pct_of_summer_peak,cooling_sensitivity_pct_ci95_halfwidth,r_squared_full_period,test_rmse_mw,test_rmse_pct_of_mean_peak,test_top5pct_days_rmse_mw,test_top5pct_days_rmse_pct,test_top5pct_days_bias_mw
 J,Airport,M1,2809,NYC (LaGuardia),19.0,10.0,,355.9,339.0,372.7,4.46,0.21,0.935,525.0,8.18,992.9,10.28,939.0
 J,Airport,M5,2809,NYC (LaGuardia),19.0,10.0,12.0,299.3,283.5,315.2,3.75,0.2,0.948,482.9,7.52,821.3,8.5,772.7
 J,Mesonet,M1,2809,"BKLN, BRON, MANH, QUEE, STAT",18.0,9.5,,362.3,345.6,379.0,4.54,0.21,0.939,520.5,8.11,892.7,9.24,828.7

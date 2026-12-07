@@ -1,4 +1,4 @@
-zone,window,center_year,n_days,sustained_cooling_mw_per_c,ci95_low,ci95_high,pct_of_summer_peak_per_c,pct_ci95_halfwidth
+zone,window,center_year,n_days,cooling_sensitivity_mw_per_c,cooling_sensitivity_ci95_low,cooling_sensitivity_ci95_high,cooling_sensitivity_pct_of_summer_peak,cooling_sensitivity_pct_ci95_halfwidth
 J,2005-2009,2007,1795,323.3,310.1,336.4,3.83,0.16
 J,2006-2010,2008,1826,316.0,303.5,328.5,3.73,0.15
 J,2007-2011,2009,1819,323.6,310.7,336.6,3.81,0.15

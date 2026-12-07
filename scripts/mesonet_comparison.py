@@ -1,7 +1,16 @@
 """Robustness check: is one airport station a good enough stand-in for a zone's weather?
 
-Fits the same load models twice on the SAME days (2018-2025), once with the single airport
-station (as in load_model.py) and once with the average of the NYS Mesonet stations in the zone.
+Fits the same load models twice on the SAME days (2018-2025): once with the single airport
+station (as in load_model.py) and once with the average of the NYS Mesonet stations in the
+zone. Also draws a heat-wave snapshot of temperatures across NYC and Long Island. Each step
+is explained in comments next to the code that does it.
+
+What it does:
+  1. Builds each zone's daily weather from the average of its Mesonet stations.
+  2. Fits M1 and M5 on identical days with airport weather and with Mesonet weather, and
+     compares cooling sensitivity and out-of-sample error.
+  3. Plots temperatures across NYC and Long Island at the peak hour of NYC's three
+     highest-load days.
 
 Inputs:  data/processed/zone_daily.parquet, data/cleaned/mesonet_hourly/, data/cleaned/weather_hourly.parquet
 Outputs:
@@ -14,21 +23,6 @@ Outputs:
 
 Run from the repository root (reuses functions from scripts/load_model.py):
     python scripts/mesonet_comparison.py
-
-Method:
-  * Zone station sets: J = the five borough stations; K = all three Long Island stations
-    (Nassau: WANT; Suffolk: STON, SOUT); C = six stations within ~55 km of Syracuse and west of
-    Oneida County (an APPROXIMATION of NYISO's Central zone, whose boundaries are not county lines).
-  * Mesonet zone hourly value = mean of the zone's stations, kept if >= 60% of them report.
-    Mesonet hours are averages over the hour labeled by its start, which already matches NYISO's
-    hour-beginning load. Daily values need >= 18 hours (same rule as build_zone_daily.py).
-  * Both versions use identical days: 2018-2025, outages and COVID lockdown excluded, both
-    weather sources complete. Models M1 and M5 and the balance-point search are the same as in
-    load_model.py (M3 is not used here). Absolute accuracy for zone J is still affected by the
-    post-COVID level shift, but both versions share it, so the comparison is fair.
-  * Heat-wave snapshot: temperature at each NYC/Long Island Mesonet station and airport at the
-    local hour of zone J's daily peak, on zone J's three highest-load days. Airport values average
-    the observations at the start and end of the hour, as in build_zone_daily.py.
 """
 from math import ceil
 from pathlib import Path
@@ -41,6 +35,7 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 
+# Import load_model.py as L so this comparison uses exactly the same model code.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import load_model as L  # noqa: E402
 
@@ -50,12 +45,20 @@ RESULTS = Path("results")
 FIGURES = Path("figures")
 LOCAL_TZ = "America/New_York"
 
+# Mesonet stations averaged to represent each zone:
+#   J = the five borough stations
+#   K = all three Long Island stations (Nassau: WANT; Suffolk: STON, SOUT)
+#   C = six stations within ~55 km of Syracuse and west of Oneida County. This is an
+#       APPROXIMATION of NYISO's Central zone, whose boundaries are not county lines.
 ZONE_STATIONS = {
     "J": ["BKLN", "BRON", "MANH", "QUEE", "STAT"],
     "K": ["WANT", "STON", "SOUT"],
     "C": ["FAYE", "CSQR", "JORD", "TULL", "OSWE", "SCIP"],   # approximate Central zone
 }
+# NOAA stations shown on the heat-wave snapshot.
 AIRPORTS = {"USW00014732": "LaGuardia", "USW00094728": "Central Park", "USW00004781": "Islip"}
+# Settings: an hour's zone average needs >= 60% of the zone's stations reporting;
+# years used (the Mesonet record is complete from 2018); models compared; plot styles.
 MIN_STATION_FRAC = 0.6
 YEARS, TRAIN, TEST = (2018, 2025), (2018, 2022), (2023, 2025)
 MODELS = ["M1", "M5"]
@@ -63,21 +66,27 @@ VERSION_STYLE = {"Airport": ("#52514e", "o"), "Mesonet": ("#6250d6", "s")}
 
 
 def mesonet_zone_daily(zone: str) -> pd.DataFrame:
+    """Daily weather for one zone from the average of its Mesonet stations."""
     stations = ZONE_STATIONS[zone]
     h = pd.concat([pd.read_parquet(MESO_DIR / f"{s}.parquet", columns=["time_utc", "temp_c", "dewpoint_c"])
                    for s in stations])
+    # Hourly zone value = mean across the zone's stations, kept only if >= 60% of them
+    # report. Mesonet hours are already labeled by their start, matching NYISO's load.
     g = h.groupby("time_utc")
     z = pd.DataFrame({"temp_c": g["temp_c"].mean(), "dewpoint_c": g["dewpoint_c"].mean(),
                       "n_t": g["temp_c"].count(), "n_d": g["dewpoint_c"].count()})
     need = ceil(MIN_STATION_FRAC * len(stations))
     z.loc[z["n_t"] < need, "temp_c"] = np.nan
     z.loc[z["n_d"] < need, "dewpoint_c"] = np.nan
+    # Daily values over local calendar days; a day needs >= 18 valid hours
+    # (same rule as build_zone_daily.py).
     local_day = z.index.tz_convert(LOCAL_TZ).tz_localize(None).normalize()
     g = z.groupby(local_day)
     d = pd.DataFrame({"tmean_c": g["temp_c"].mean(), "dewpoint_mean_c": g["dewpoint_c"].mean(),
                       "n_t": g["temp_c"].count(), "n_d": g["dewpoint_c"].count()})
     d.loc[d["n_t"] < 18, "tmean_c"] = np.nan
     d.loc[d["n_d"] < 18, "dewpoint_mean_c"] = np.nan
+    # Make sure every date is present so shift(1) really gives the previous day.
     d = d.asfreq("D")
     d["tmean_lag1_c"] = d["tmean_c"].shift(1)
     d.index.name = "date"
@@ -85,13 +94,18 @@ def mesonet_zone_daily(zone: str) -> pd.DataFrame:
 
 
 def zone_versions(zd: pd.DataFrame, zone: str) -> dict:
+    """Two versions of one zone's modeling table that differ only in their weather source."""
+    # Same day selection as load_model.py: no outages, no COVID lockdown; same time trend.
     base = zd[(zd["zone"] == zone) & zd["year"].between(*YEARS) & ~zd["exclude"] & ~zd["covid_lockdown"]].copy()
     base["trend"] = base["year"] - 2015 + (base["date"].dt.day_of_year - 1) / 365.25
     wx_cols = ["tmean_c", "tmean_lag1_c", "dewpoint_mean_c"]
     meso = mesonet_zone_daily(zone).rename(columns={c: f"{c}_m" for c in wx_cols})
     base = base.merge(meso, on="date", how="left")
+    # Keep only days where BOTH weather sources are complete, so the two versions use
+    # identical days and any difference comes from the weather data alone.
     ok = base[["peak_mw", *wx_cols, *[f"{c}_m" for c in wx_cols]]].notna().all(axis=1)
     base = base[ok].reset_index(drop=True)
+    # 'Airport' keeps the airport weather; 'Mesonet' swaps in the Mesonet zone average.
     airport = base.copy()
     mesonet = base.copy()
     for c in wx_cols:
@@ -106,7 +120,11 @@ def zone_versions(zd: pd.DataFrame, zone: str) -> dict:
 
 
 def evaluate(versions: dict, zone: str) -> list[dict]:
+    """Fit M1 and M5 to both versions: out-of-sample error and full-period cooling sensitivity."""
     rows = []
+    # Same models and balance-point search as load_model.py (M3 is not used here).
+    # Zone J's absolute accuracy is still affected by the post-COVID level shift, but both
+    # versions share it, so the comparison is fair.
     for version, df in versions.items():
         train = df[df["year"].between(*TRAIN)].reset_index(drop=True)
         test = df[df["year"].between(*TEST)].reset_index(drop=True)
@@ -116,36 +134,38 @@ def evaluate(versions: dict, zone: str) -> list[dict]:
         jja = df["month"].isin([6, 7, 8])
         t_mean, summer_peak = float(df.loc[jja, "tmean_c"].mean()), float(df.loc[jja, "peak_mw"].mean())
         for model in MODELS:
-            # out-of-sample
+            # (1) Out-of-sample: balance points and coefficients from the training years only.
+            # err = actual - predicted (positive = model predicted too low).
             tc, th, td0 = bp_train[model]
             Xtr = L.design(train, model, tc, th, td0)
             res_tr = sm.OLS(train["peak_mw"].to_numpy(), Xtr).fit()
             err = test["peak_mw"].to_numpy() - res_tr.predict(L.design(test, model, tc, th, td0)[Xtr.columns]).to_numpy()
-            # full-sample sensitivity
+            # (2) Cooling sensitivity from the full 2018-2025 fit, with its 95% CI.
             res, names = L.fit(df, model, bp_full[model])
             est, lo, hi, pct, pct_ci = L.sustained(res, names, summer_peak, t_mean, bp_full[model][0])
             rows.append({
                 "zone": zone, "version": version, "model": model, "n_days": len(df),
                 "stations": ", ".join(ZONE_STATIONS[zone]) if version == "Mesonet" else L.ZONES[zone],
-                "cool_balance_c": bp_full[model][0], "heat_balance_c": bp_full[model][1],
-                "dewpoint_threshold_c": bp_full[model][2],
-                "cooling_mw_per_c": round(est, 1), "ci95_low": round(lo, 1), "ci95_high": round(hi, 1),
-                "cooling_pct_of_summer_peak_per_c": round(pct, 2), "pct_ci95_halfwidth": round(pct_ci, 2),
-                "r2_full": round(res.rsquared, 3),
+                "cooling_balance_point_c": bp_full[model][0], "heating_balance_point_c": bp_full[model][1],
+                "humidity_dewpoint_threshold_c": bp_full[model][2],
+                "cooling_sensitivity_mw_per_c": round(est, 1), "cooling_sensitivity_ci95_low": round(lo, 1), "cooling_sensitivity_ci95_high": round(hi, 1),
+                "cooling_sensitivity_pct_of_summer_peak": round(pct, 2), "cooling_sensitivity_pct_ci95_halfwidth": round(pct_ci, 2),
+                "r_squared_full_period": round(res.rsquared, 3),
                 "test_rmse_mw": round(np.sqrt(np.mean(err ** 2)), 1),
-                "test_rmse_pct": round(100 * np.sqrt(np.mean(err ** 2)) / test["peak_mw"].mean(), 2),
-                "test_top5_rmse_mw": round(np.sqrt(np.mean(err[top] ** 2)), 1),
-                "test_top5_rmse_pct": round(100 * np.sqrt(np.mean(err[top] ** 2)) / test.loc[top, "peak_mw"].mean(), 2),
-                "test_top5_bias_mw": round(np.mean(err[top]), 1),
+                "test_rmse_pct_of_mean_peak": round(100 * np.sqrt(np.mean(err ** 2)) / test["peak_mw"].mean(), 2),
+                "test_top5pct_days_rmse_mw": round(np.sqrt(np.mean(err[top] ** 2)), 1),
+                "test_top5pct_days_rmse_pct": round(100 * np.sqrt(np.mean(err[top] ** 2)) / test.loc[top, "peak_mw"].mean(), 2),
+                "test_top5pct_days_bias_mw": round(np.mean(err[top]), 1),
             })
     return rows
 
 
 def fig_comparison(res: pd.DataFrame, out: Path) -> None:
+    """Figure: airport vs Mesonet for M5 (sensitivity, test error on all days and top-5% days)."""
     r = res[res["model"] == "M5"]
-    panels = [("cooling_pct_of_summer_peak_per_c", "Cooling sensitivity, M5 (% of summer peak per °C)", True),
-              ("test_rmse_pct", "Test error, all days (RMSE, % of mean peak)", False),
-              ("test_top5_rmse_pct", "Test error, top 5% days (RMSE, % of their mean)", False)]
+    panels = [("cooling_sensitivity_pct_of_summer_peak", "Cooling sensitivity, M5 (% of summer peak per °C)", True),
+              ("test_rmse_pct_of_mean_peak", "Test error, all days (RMSE, % of mean peak)", False),
+              ("test_top5pct_days_rmse_pct", "Test error, top 5% days (RMSE, % of their mean)", False)]
     fig, axes = plt.subplots(1, 3, figsize=(13, 3.6), sharey=True)
     for ax, (col, title, ci) in zip(axes, panels):
         for i, zone in enumerate(L.ZONES):
@@ -154,7 +174,7 @@ def fig_comparison(res: pd.DataFrame, out: Path) -> None:
                 color, marker = VERSION_STYLE[version]
                 y = i + (k - 0.5) * 0.3
                 if ci:
-                    ax.errorbar(row[col], y, xerr=row["pct_ci95_halfwidth"], fmt="none", ecolor=color, lw=1.5)
+                    ax.errorbar(row[col], y, xerr=row["cooling_sensitivity_pct_ci95_halfwidth"], fmt="none", ecolor=color, lw=1.5)
                 ax.scatter(row[col], y, color=color, marker=marker, s=45, zorder=3,
                            label=version if i == 0 else None)
         ax.set_yticks(range(len(L.ZONES)), [f"Zone {z}" for z in L.ZONES])
@@ -172,6 +192,9 @@ def fig_comparison(res: pd.DataFrame, out: Path) -> None:
 
 
 def fig_snapshot(zd: pd.DataFrame, out: Path) -> pd.DataFrame:
+    """Figure: temperatures across NYC and Long Island at the peak hour of NYC's 3 highest-load days."""
+    # Zone J's three highest-load days in 2018-2025 (outages excluded). Stations are plotted
+    # by longitude, west to east. Returns the plotted values for the printed summary.
     j = zd[(zd["zone"] == "J") & zd["year"].between(*YEARS) & ~zd["exclude"]].dropna(subset=["peak_mw"])
     days = j.nlargest(3, "peak_mw")
     stations = pd.read_csv(CLEANED / "mesonet_stations.csv").set_index("station")
@@ -185,8 +208,10 @@ def fig_snapshot(zd: pd.DataFrame, out: Path) -> pd.DataFrame:
     rows = []
     fig, axes = plt.subplots(1, 3, figsize=(13, 4), sharey=True)
     for ax, (_, day) in zip(axes, days.sort_values("date").iterrows()):
+        # The day's peak hour in local time, converted to UTC to look up the observations.
         hour_local = pd.Timestamp(day["date"]) + pd.Timedelta(hours=int(day["peak_hour_local"]))
         hour_utc = hour_local.tz_localize(LOCAL_TZ).tz_convert("UTC")
+        # Mesonet stations: colored by zone and labeled with the station code.
         for s in meso_ids:
             v = meso[(meso["station"] == s) & (meso["time_utc"] == hour_utc)]["temp_c"]
             if len(v) and np.isfinite(v.iloc[0]):
@@ -196,6 +221,7 @@ def fig_snapshot(zd: pd.DataFrame, out: Path) -> pd.DataFrame:
                 ax.annotate(s, (lon, v.iloc[0]), textcoords="offset points", xytext=(4, 4), fontsize=7, color="#52514e")
                 rows.append({"date": day["date"].date(), "hour_local": int(day["peak_hour_local"]), "site": s,
                              "type": "Mesonet", "zone": zone, "longitude": lon, "temp_c": round(float(v.iloc[0]), 1)})
+        # Airports: black diamonds. Average of the H and H+1 reports, as in build_zone_daily.py.
         for sid, name in AIRPORTS.items():
             a = air[(air["station"] == sid) & air["time_utc"].isin([hour_utc, hour_utc + pd.Timedelta("1h")])]["temp_c"]
             if len(a):
@@ -225,6 +251,8 @@ def fig_snapshot(zd: pd.DataFrame, out: Path) -> pd.DataFrame:
 
 
 def main() -> None:
+    """Run the airport-vs-Mesonet comparison for each zone, save the tables, and draw both figures."""
+    # Step 1: compare airport and Mesonet versions for each zone.
     zd = pd.read_parquet(L.PROCESSED / "zone_daily.parquet")
     rows = []
     for zone in L.ZONES:
@@ -235,15 +263,17 @@ def main() -> None:
     FIGURES.mkdir(exist_ok=True)
     res.to_csv(RESULTS / "mesonet_comparison.csv", index=False)
     stations = pd.read_csv(CLEANED / "mesonet_stations.csv")
+    # Step 2: save which Mesonet stations represent each zone (with location and completeness).
     zs = pd.concat([stations[stations["station"].isin(v)].assign(zone=z) for z, v in ZONE_STATIONS.items()])
     zs[["zone", "station", "latitude", "longitude", "elevation_m", "first_valid_utc", "pct_hours_complete"]].to_csv(
         RESULTS / "mesonet_zone_stations.csv", index=False)
+    # Step 3: figures, then print the key numbers and the temperature spread on the peak days.
     fig_comparison(res, FIGURES / "mesonet_comparison.png")
     snap = fig_snapshot(zd, FIGURES / "heatwave_snapshot.png")
 
     pd.set_option("display.width", 220)
-    print(res[["zone", "version", "model", "n_days", "cooling_mw_per_c", "ci95_low", "ci95_high",
-               "cooling_pct_of_summer_peak_per_c", "test_rmse_pct", "test_top5_rmse_pct", "test_top5_bias_mw"]]
+    print(res[["zone", "version", "model", "n_days", "cooling_sensitivity_mw_per_c", "cooling_sensitivity_ci95_low", "cooling_sensitivity_ci95_high",
+               "cooling_sensitivity_pct_of_summer_peak", "test_rmse_pct_of_mean_peak", "test_top5pct_days_rmse_pct", "test_top5pct_days_bias_mw"]]
           .to_string(index=False))
     spread = snap.groupby("date")["temp_c"].agg(["min", "max"])
     print("\nHeat-wave snapshot, temperature spread across sites (°C):")
@@ -252,5 +282,6 @@ def main() -> None:
           f"figures/mesonet_comparison.png, figures/heatwave_snapshot.png")
 
 
+# Runs main() only when this file is run directly.
 if __name__ == "__main__":
     main()

@@ -1,4 +1,4 @@
-zone,model,n_test_days,rmse_mw,rmse_pct,mape_pct,top5_rmse_mw,top5_bias_mw,cool_balance_c,heat_balance_c,dewpoint_threshold_c
+zone,model,n_test_days,test_rmse_mw,test_rmse_pct_of_mean_peak,test_mape_pct,test_top5pct_days_rmse_mw,test_top5pct_days_bias_mw,cooling_balance_point_c,heating_balance_point_c,humidity_dewpoint_threshold_c
 J,M1,1455,477.9,7.43,5.84,883.3,798.8,18.5,10.0,
 J,M2,1455,476.1,7.4,6.06,786.2,732.1,18.5,10.0,14.0
 J,M3,1455,467.7,7.27,5.86,791.6,718.7,18.0,10.0,

@@ -2,6 +2,15 @@
 
 "Delta method": take each zone's real daily weather from past years, warm every day by
 dT, and run it through the load models fitted in load_model.py, with today's grid held fixed.
+Each step is explained in comments next to the code that does it.
+
+What it does:
+  1. Fits M5 (central estimate) and M1 (conservative) for each zone exactly as in load_model.py.
+  2. Warms every day of past weather by 0, 1, 2 and 3 deg C at constant relative humidity and
+     predicts daily peak load with today's grid.
+  3. Summarizes typical and 1-in-10-year annual peaks, winter peaks, and days per year above
+     today's 1-in-10-year peak.
+  4. Repeats with 1,000 draws of the model coefficients to get 95% ranges.
 
 Inputs:  data/processed/zone_daily.parquet (+ zone_hourly.parquet via load_model.load_data)
 Outputs:
@@ -12,22 +21,6 @@ Outputs:
 Run from the repository root (reuses functions from scripts/load_model.py):
     python scripts/projections.py
 
-Method:
-  * Base weather: every day of 2005-2025 (zones J, K) or 2002-2025 (zone C) with complete
-    weather, i.e. 21-24 real "weather years", including outage days (their weather is valid).
-  * Warming: dT = 0, 1, 2, 3 C added to today's and yesterday's daily mean temperature.
-    Dewpoint is raised so relative humidity stays constant (Magnus formula).
-  * Today's grid: models M1 (straight cooling line) and M5 (curved + dewpoint) fitted on
-    2015-2025 exactly as in load_model.py; calendar effects use each date's own month,
-    weekday and holidays; the time trend is fixed at mid-2025, so results isolate weather.
-  * Metrics per weather year: the annual maximum daily peak, summarized as the median year
-    and the 1-in-10-year peak (90th percentile of annual maxima); the average number of days
-    per year above today's (dT = 0) 1-in-10-year peak; and the median winter (Dec-Feb) maximum.
-  * Uncertainty: 1,000 draws of model coefficients from their Newey-West covariance; 95%
-    ranges are the 2.5th-97.5th percentiles of the draws (changes are computed within each
-    draw). M5 is the central estimate; M1 shows sensitivity to the curve's shape.
-  * Supply-side context (illustrative): transmission capacity falls about 0.38% per 1 F
-    (= 0.68% per 1 C) of warming (Meier et al. 2024, NYS Climate Impacts Assessment Ch. 6).
 Caveats: uniform warming (heat waves may warm more); today's technology (no air-conditioning
 growth or building/vehicle electrification, so the projected WINTER decrease does not reflect
 New York's electrified future); +3 C extrapolates beyond the hottest observed days.
@@ -41,38 +34,55 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+# Let Python find load_model.py (same folder) and import it as L, so the projections
+# use exactly the same model code. Importing does not run load_model's main().
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import load_model as L  # noqa: E402
 
 RESULTS = Path("results")
 FIGURES = Path("figures")
+# Settings: warming levels (deg C), models to run (M5 = central, M1 = conservative),
+# number of random coefficient draws for uncertainty, and a fixed random seed so the
+# results are identical every run.
 WARMING = [0.0, 1.0, 2.0, 3.0]
 MODELS = ["M5", "M1"]
 N_DRAWS = 1000
 SEED = 2026
+# Historical weather years used as the 'base climate' for each zone.
 WEATHER_YEARS = {"J": (2005, 2025), "K": (2005, 2025), "C": (2002, 2025)}
+# Time trend fixed at mid-2025 ('today's grid'), so only the weather changes.
 TREND_2025 = 2025 - 2015 + 0.5
+# Supply-side context (illustrative only): transmission capacity falls about 0.38% per
+# 1 F of warming = 0.68% per 1 C (Meier et al. 2024, NYS Climate Impacts Assessment Ch. 6).
 TRANSMISSION_PCT_PER_C = -0.38 * 1.8   # Meier et al. (2024): -0.38% per 1 F
 
 
 def warm_dewpoint(t, td, dt):
     """New dewpoint after warming t by dt with relative humidity held constant (Magnus)."""
     a, b = 17.625, 243.04
+    # Keep RH fixed: find the dewpoint whose saturation ratio at the new temperature (t + dt)
+    # matches today's ratio at t. Warmer air at the same RH holds more moisture.
     gamma = a * td / (b + td) - a * t / (b + t) + a * (t + dt) / (b + t + dt)
     return b * gamma / (a - gamma)
 
 
 def base_weather(zone: str) -> pd.DataFrame:
+    """The historical daily weather for one zone that gets warmed in each scenario."""
     d = pd.read_parquet(L.PROCESSED / "zone_daily.parquet")
     y0, y1 = WEATHER_YEARS[zone]
     d = d[(d["zone"] == zone) & d["year"].between(y0, y1)]
+    # Every day with complete weather counts, including outage days (their weather is
+    # valid even though their load isn't). Each date keeps its own month, weekday and
+    # holiday, so calendar effects stay realistic.
     d = d.dropna(subset=["tmean_c", "tmean_lag1_c", "dewpoint_mean_c"]).copy()
     d["trend"] = TREND_2025
+    # Keep only years with at least 300 usable days (each is one 'weather year').
     full_years = d.groupby("year").size().loc[lambda s: s >= 300].index
     return d[d["year"].isin(full_years)].reset_index(drop=True)
 
 
 def scenario(base: pd.DataFrame, dt: float) -> pd.DataFrame:
+    """The base weather warmed by dt deg C (today and yesterday) at constant relative humidity."""
     s = base.copy()
     s["dewpoint_mean_c"] = warm_dewpoint(base["tmean_c"], base["dewpoint_mean_c"], dt)
     s["tmean_c"] = base["tmean_c"] + dt
@@ -81,11 +91,17 @@ def scenario(base: pd.DataFrame, dt: float) -> pd.DataFrame:
 
 
 def metrics(pred: np.ndarray, years: np.ndarray, months: np.ndarray, threshold: float):
-    """pred: (n_days, n_draws). Returns a dict of arrays over draws (index 0 = point estimate)."""
+    """Summary statistics of predicted peaks; pred has one row per day, one column per coefficient set."""
+    # Each column of pred is one set of coefficients (column 0 = best estimate).
     df = pd.DataFrame(pred)
+    # Each weather year's highest daily peak (the annual maximum).
     annual_max = df.groupby(years).max()
     winter = np.isin(months, [12, 1, 2])
     winter_max = df[winter].groupby(years[winter]).max()
+    # median_annual_peak     = typical year's maximum
+    # peak_1in10             = 90th percentile of annual maxima (exceeded 1 year in 10)
+    # median_winter_peak     = typical year's highest Dec-Feb peak
+    # days_above_today_1in10 = average days per year above today's 1-in-10-year peak
     return {"median_annual_peak": annual_max.median().to_numpy(),
             "peak_1in10": annual_max.quantile(0.9).to_numpy(),
             "median_winter_peak": winter_max.median().to_numpy(),
@@ -93,10 +109,12 @@ def metrics(pred: np.ndarray, years: np.ndarray, months: np.ndarray, threshold: 
 
 
 def main() -> None:
+    """Fit each zone's models, predict every warming scenario with 1,001 coefficient sets, and summarize."""
     rng = np.random.default_rng(SEED)
     data = L.load_data()
     rows = []
     for zone in L.ZONES:
+        # Fit the model exactly as in load_model.py (same years, balance points, method).
         fit_d = data[(data["zone"] == zone) & data["year"].between(*L.FIT_YEARS)].reset_index(drop=True)
         bp = L.select_balance_points(fit_d)
         base = base_weather(zone)
@@ -104,13 +122,22 @@ def main() -> None:
         for model in MODELS:
             res, names = L.fit(fit_d, model, bp[model])
             beta, cov = np.asarray(res.params), np.asarray(res.cov_params())
-            # column 0 = point estimate, columns 1..N = coefficient draws
+            # Uncertainty: draw 1,000 plausible coefficient sets from the fitted coefficients'
+            # estimated distribution (multivariate normal with the Newey-West covariance).
+            # Column 0 = best estimate, columns 1..1000 = draws.
             draws = np.column_stack([beta, rng.multivariate_normal(beta, cov, size=N_DRAWS).T])
+            # Predicted daily peak for every base day, for each warming level and coefficient set
+            # (matrix multiplication: predictors @ coefficients).
             preds = {dt: L.design(scenario(base, dt), model, *bp[model])[names].to_numpy() @ draws
                      for dt in WARMING}
+            # 'Today's 1-in-10-year peak' (from the 0 C scenario, best estimate) is the bar that
+            # days_above_today_1in10 counts against in every scenario.
             threshold = float(pd.Series(preds[0.0][:, 0]).groupby(years).max().quantile(0.9))
             results = {dt: metrics(p, years, months, threshold) for dt, p in preds.items()}
             r0 = results[0.0]
+            # One output row per warming level. Point values come from column 0; the 95% range
+            # (_lo, _hi) is the 2.5th-97.5th percentile across the 1,000 draws. Changes are
+            # computed within each draw, so the range reflects uncertainty in the change itself.
             for dt in WARMING:
                 r = results[dt]
                 row = {"zone": zone, "zone_name": L.ZONES[zone], "model": model, "warming_c": dt,
@@ -134,6 +161,7 @@ def main() -> None:
                 rows.append(row)
         print(f"Zone {zone}: done ({len(base):,} base days, {years.min()}-{years.max()})")
 
+    # Save the table and figures, then print the key numbers.
     out = pd.DataFrame(rows)
     RESULTS.mkdir(exist_ok=True)
     FIGURES.mkdir(exist_ok=True)
@@ -150,6 +178,7 @@ def main() -> None:
 
 
 def figures(out: pd.DataFrame) -> None:
+    """Draw the two projection figures."""
     # 1) % change in the 1-in-10-year peak
     fig, axes = plt.subplots(1, 3, figsize=(13, 4.2), sharey=True)
     for ax, zone in zip(axes, L.ZONES):
@@ -204,5 +233,6 @@ def figures(out: pd.DataFrame) -> None:
     plt.close(fig)
 
 
+# Runs main() only when this file is run directly.
 if __name__ == "__main__":
     main()
