@@ -1,11 +1,7 @@
 # Climate-Driven Temperature and Humidity Effects on New York State Electricity Demand
 
 EN.530.637 Energy Meteorology, Johns Hopkins University, Fall 2026 semester project
-<<<<<<< HEAD
-Author: Alex Colletti
-=======
 Alex Colletti
->>>>>>> e71b881 (Add code comments, results column guide, CSV export; rename output columns)
 
 This project measures how much New York's electricity demand depends on temperature and
 humidity, how the weather that drives demand has changed since the mid-20th century, and how
