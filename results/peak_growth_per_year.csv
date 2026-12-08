@@ -1,0 +1,13 @@
+zone,zone_name,model,warming_station,warming_period,summer_warming_c_per_decade,peak_1in10_today_mw,peak_1in10_mw_per_c,peak_1in10_mw_per_c_lo,peak_1in10_mw_per_c_hi,peak_growth_mw_per_year,peak_growth_mw_per_year_lo,peak_growth_mw_per_year_hi,peak_growth_mw_per_decade,peak_growth_pct_per_decade
+J,NYC (LaGuardia),M5,LaGuardia,1964-2025,0.359,10931.0,429.1,388.5,472.1,15.4,14.0,17.0,154.0,1.41
+J,NYC (LaGuardia),M5,LaGuardia,1997-2025,0.398,10931.0,429.1,388.5,472.1,17.1,15.5,18.8,171.0,1.56
+J,NYC (LaGuardia),M1,LaGuardia,1964-2025,0.359,10836.0,349.8,337.2,363.2,12.6,12.1,13.1,126.0,1.16
+J,NYC (LaGuardia),M1,LaGuardia,1997-2025,0.398,10836.0,349.8,337.2,363.2,13.9,13.4,14.5,139.0,1.28
+K,Long Island (Islip),M5,Islip,1964-2025,0.335,5746.0,322.6,290.6,353.3,10.8,9.7,11.8,108.0,1.88
+K,Long Island (Islip),M5,Islip,1997-2025,0.442,5746.0,322.6,290.6,353.3,14.3,12.8,15.6,143.0,2.48
+K,Long Island (Islip),M1,Islip,1964-2025,0.335,5482.0,236.5,229.9,243.1,7.9,7.7,8.1,79.0,1.44
+K,Long Island (Islip),M1,Islip,1997-2025,0.442,5482.0,236.5,229.9,243.1,10.4,10.2,10.7,104.0,1.91
+C,Central (Syracuse),M5,Syracuse,1964-2025,0.334,2811.0,89.4,75.8,102.7,3.0,2.5,3.4,30.0,1.06
+C,Central (Syracuse),M5,Syracuse,1997-2025,0.52,2811.0,89.4,75.8,102.7,4.6,3.9,5.3,46.0,1.65
+C,Central (Syracuse),M1,Syracuse,1964-2025,0.334,2812.0,85.9,82.6,89.2,2.9,2.8,3.0,29.0,1.02
+C,Central (Syracuse),M1,Syracuse,1997-2025,0.52,2812.0,85.9,82.6,89.2,4.5,4.3,4.6,45.0,1.59

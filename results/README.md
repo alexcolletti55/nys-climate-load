@@ -88,6 +88,26 @@ percentiles over 1,000 draws of the model coefficients.
 | `median_winter_peak_change_mw` / `_pct` | change in the median winter peak vs. 0 °C |
 | `transmission_capacity_change_pct` | illustrative loss of transmission capacity at that warming (0.68% per °C; Meier et al. 2024) |
 
+## peak_growth_per_year.csv
+From `scripts/projections.py`. Turns the warming scenarios into a rate per year: the growth of
+the 1-in-10-year peak per 1 °C (slope of the M5 or M1 projections over +1 to +3 °C) times the
+June–August warming rate already observed at the zone's station. This is the growth of the
+peak load itself from warming alone, with today's grid; required capacity would be higher
+once the reserve margin is added. `_lo` / `_hi` = 2.5th–97.5th percentiles over the 1,000
+coefficient draws (model uncertainty only, not uncertainty in the warming rate; compare the
+two `warming_period` rows to see how much the rate matters).
+
+| Column | Meaning |
+|---|---|
+| `warming_station` | station whose observed summer warming is used (LaGuardia, Islip, Syracuse) |
+| `warming_period` | years over which the warming rate is measured (1964–2025 or 1997–2025) |
+| `summer_warming_c_per_decade` | Sen's slope of the June–August mean temperature, °C per decade |
+| `peak_1in10_today_mw` | today's 1-in-10-year peak (0 °C scenario), MW |
+| `peak_1in10_mw_per_c` | growth of the 1-in-10-year peak per 1 °C of warming, MW |
+| `peak_growth_mw_per_year` | `peak_1in10_mw_per_c` × warming per year = MW of peak growth per year |
+| `peak_growth_mw_per_decade` | the same per decade |
+| `peak_growth_pct_per_decade` | peak growth per decade as % of today's 1-in-10-year peak |
+
 ## mesonet_comparison.csv
 Robustness check, 2018–2025: the same models refitted with weather from one airport
 (`version` = Airport) or from the average of several NYS Mesonet stations in the zone

@@ -11,10 +11,14 @@ What it does:
   3. Summarizes typical and 1-in-10-year annual peaks, winter peaks, and days per year above
      today's 1-in-10-year peak.
   4. Repeats with 1,000 draws of the model coefficients to get 95% ranges.
+  5. Converts warming into time: 1-in-10-year peak growth per deg C x the observed summer
+     warming rate at each zone's station = MW of peak growth per year.
 
 Inputs:  data/processed/zone_daily.parquet (+ zone_hourly.parquet via load_model.load_data)
+         data/cleaned/weather_daily.parquet (observed summer warming rate, step 5)
 Outputs:
     results/projections_summary.csv   per zone, model, and warming level
+    results/peak_growth_per_year.csv  1-in-10-year peak growth per year at the observed warming rate
     figures/projected_peaks.png       % change in the 1-in-10-year peak vs. warming
     figures/peak_frequency.png        days per year above today's 1-in-10-year peak
 
@@ -55,6 +59,11 @@ TREND_2025 = 2025 - 2015 + 0.5
 # Supply-side context (illustrative only): transmission capacity falls about 0.38% per
 # 1 F of warming = 0.68% per 1 C (Meier et al. 2024, NYS Climate Impacts Assessment Ch. 6).
 TRANSMISSION_PCT_PER_C = -0.38 * 1.8   # Meier et al. (2024): -0.38% per 1 F
+# Step 5: each zone's station (same pairing as the load data) and the periods over which its
+# observed June-August warming rate is measured (same periods as climate_trends.py).
+ZONE_STATION = {"J": ("USW00014732", "LaGuardia"), "K": ("USW00004781", "Islip"),
+                "C": ("USW00014771", "Syracuse")}
+TREND_PERIODS = [(1964, 2025), (1997, 2025)]
 
 
 def warm_dewpoint(t, td, dt):
@@ -113,6 +122,7 @@ def main() -> None:
     rng = np.random.default_rng(SEED)
     data = L.load_data()
     rows = []
+    rates = []  # 1-in-10-year peak growth per deg C, for step 5
     for zone in L.ZONES:
         # Fit the model exactly as in load_model.py (same years, balance points, method).
         fit_d = data[(data["zone"] == zone) & data["year"].between(*L.FIT_YEARS)].reset_index(drop=True)
@@ -135,6 +145,13 @@ def main() -> None:
             threshold = float(pd.Series(preds[0.0][:, 0]).groupby(years).max().quantile(0.9))
             results = {dt: metrics(p, years, months, threshold) for dt, p in preds.items()}
             r0 = results[0.0]
+            # Step 5, part 1: growth of the 1-in-10-year peak per deg C of warming. It is the
+            # slope of the peak change against warming (least-squares line through zero over
+            # +1, +2 and +3 C), computed within each coefficient set, so it has a 95% range too.
+            dts = np.array([dt for dt in WARMING if dt > 0])
+            change = np.array([results[dt]["peak_1in10"] - r0["peak_1in10"] for dt in dts])
+            per_c = (dts[:, None] * change).sum(axis=0) / (dts ** 2).sum()
+            rates.append({"zone": zone, "model": model, "per_c": per_c, "today": r0["peak_1in10"][0]})
             # One output row per warming level. Point values come from column 0; the 95% range
             # (_lo, _hi) is the 2.5th-97.5th percentile across the 1,000 draws. Changes are
             # computed within each draw, so the range reflects uncertainty in the change itself.
@@ -166,6 +183,8 @@ def main() -> None:
     RESULTS.mkdir(exist_ok=True)
     FIGURES.mkdir(exist_ok=True)
     out.to_csv(RESULTS / "projections_summary.csv", index=False)
+    growth = peak_growth_per_year(rates)
+    growth.to_csv(RESULTS / "peak_growth_per_year.csv", index=False)
     figures(out)
 
     pd.set_option("display.width", 220)
@@ -173,8 +192,65 @@ def main() -> None:
                 "peak_1in10_change_pct_lo", "peak_1in10_change_pct_hi", "days_above_today_1in10",
                 "median_winter_peak_change_pct", "transmission_capacity_change_pct"]]
     print(show.to_string(index=False))
-    print(f"\nSaved {RESULTS / 'projections_summary.csv'}, {FIGURES / 'projected_peaks.png'}, "
-          f"{FIGURES / 'peak_frequency.png'}")
+    print()
+    print(growth[["zone", "model", "warming_period", "summer_warming_c_per_decade", "peak_1in10_mw_per_c",
+                  "peak_growth_mw_per_year", "peak_growth_mw_per_year_lo", "peak_growth_mw_per_year_hi",
+                  "peak_growth_pct_per_decade"]].to_string(index=False))
+    print(f"\nSaved {RESULTS / 'projections_summary.csv'}, {RESULTS / 'peak_growth_per_year.csv'}, "
+          f"{FIGURES / 'projected_peaks.png'}, {FIGURES / 'peak_frequency.png'}")
+
+
+def summer_warming_per_decade() -> dict:
+    """Observed June-August warming at each zone's station, deg C per decade (Sen's slope)."""
+    w = pd.read_parquet(Path("data/cleaned") / "weather_daily.parquet")
+    w["date"] = pd.to_datetime(w["date"])
+    # Daily mean = (max + min) / 2, as in climate_trends.py.
+    w["tmean_c"] = (w["tmax_c"] + w["tmin_c"]) / 2
+    w = w[w["date"].dt.month.isin([6, 7, 8])].dropna(subset=["tmean_c"])
+    rates = {}
+    for zone, (sid, _) in ZONE_STATION.items():
+        x = w[w["station"] == sid]
+        g = x.groupby(x["date"].dt.year)["tmean_c"].agg(["mean", "size"])
+        # A summer counts only if at least 90% of its 92 days have both max and min.
+        g = g[g["size"] >= 0.9 * 92]
+        for y0, y1 in TREND_PERIODS:
+            s = g.loc[y0:y1, "mean"]
+            # Sen's slope: the median of the slopes between every pair of years.
+            yr, v = s.index.to_numpy(float), s.to_numpy()
+            i, j = np.triu_indices(len(yr), k=1)
+            rates[(zone, y0, y1)] = float(np.median((v[j] - v[i]) / (yr[j] - yr[i]))) * 10
+    return rates
+
+
+def peak_growth_per_year(rates: list) -> pd.DataFrame:
+    """Step 5, part 2: peak growth per year = peak growth per deg C x observed summer warming per year."""
+    # This is the growth of the 1-in-10-year PEAK LOAD from warming alone, with today's grid
+    # (no electrification or air-conditioning growth). Required capacity would be higher once
+    # the reserve margin is added on top. The 95% range covers the model coefficients only, not
+    # the warming rate; the two trend periods show how much the warming rate matters.
+    warming = summer_warming_per_decade()
+    rows = []
+    for r in rates:
+        sid, name = ZONE_STATION[r["zone"]]
+        per_c = r["per_c"]
+        for y0, y1 in TREND_PERIODS:
+            per_dec = warming[(r["zone"], y0, y1)]
+            per_yr = per_c * per_dec / 10   # MW per year, one value per coefficient set
+            rows.append({
+                "zone": r["zone"], "zone_name": L.ZONES[r["zone"]], "model": r["model"],
+                "warming_station": name, "warming_period": f"{y0}-{y1}",
+                "summer_warming_c_per_decade": round(per_dec, 3),
+                "peak_1in10_today_mw": round(r["today"], 0),
+                "peak_1in10_mw_per_c": round(per_c[0], 1),
+                "peak_1in10_mw_per_c_lo": round(np.percentile(per_c[1:], 2.5), 1),
+                "peak_1in10_mw_per_c_hi": round(np.percentile(per_c[1:], 97.5), 1),
+                "peak_growth_mw_per_year": round(per_yr[0], 1),
+                "peak_growth_mw_per_year_lo": round(np.percentile(per_yr[1:], 2.5), 1),
+                "peak_growth_mw_per_year_hi": round(np.percentile(per_yr[1:], 97.5), 1),
+                "peak_growth_mw_per_decade": round(per_yr[0] * 10, 0),
+                "peak_growth_pct_per_decade": round(100 * per_yr[0] * 10 / r["today"], 2),
+            })
+    return pd.DataFrame(rows)
 
 
 def figures(out: pd.DataFrame) -> None:
