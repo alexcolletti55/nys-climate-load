@@ -56,9 +56,11 @@ SEED = 2026
 WEATHER_YEARS = {"J": (2005, 2025), "K": (2005, 2025), "C": (2002, 2025)}
 # Time trend fixed at mid-2025 ('today's grid'), so only the weather changes.
 TREND_2025 = 2025 - 2015 + 0.5
-# Supply-side context (illustrative only): transmission capacity falls about 0.38% per
-# 1 F of warming = 0.68% per 1 C (Meier et al. 2024, NYS Climate Impacts Assessment Ch. 6).
-TRANSMISSION_PCT_PER_C = -0.38 * 1.8   # Meier et al. (2024): -0.38% per 1 F
+# Supply-side context (illustrative only): substation power transformers lose about 0.38% of
+# their capacity per 1 F above their reference temperature = 0.68% per 1 C (Meier et al. 2024,
+# NYS Climate Impacts Assessment Ch. 6, section 3.2.1.1). This rate is for transformers, not
+# transmission lines; the chapter gives no per-degree rate for lines.
+TRANSFORMER_PCT_PER_C = -0.38 * 1.8   # Meier et al. (2024): -0.38% per 1 F
 
 
 def warm_dewpoint(t, td, dt):
@@ -179,7 +181,7 @@ def main() -> None:
                     row[f"{key}_change_pct"] = round(pct[0], 2)
                     row[f"{key}_change_pct_lo"] = round(np.percentile(pct[1:], 2.5), 2)
                     row[f"{key}_change_pct_hi"] = round(np.percentile(pct[1:], 97.5), 2)
-                row["transmission_capacity_change_pct"] = round(TRANSMISSION_PCT_PER_C * dt, 2)
+                row["transformer_capacity_change_pct"] = round(TRANSFORMER_PCT_PER_C * dt, 2)
                 rows.append(row)
         print(f"Zone {zone}: done ({len(base):,} base days, {years.min()}-{years.max()})")
 
@@ -196,7 +198,7 @@ def main() -> None:
     pd.set_option("display.width", 220)
     show = out[["zone", "model", "warming_c", "peak_1in10_mw", "peak_1in10_change_mw", "peak_1in10_change_pct",
                 "peak_1in10_change_pct_lo", "peak_1in10_change_pct_hi", "days_above_today_1in10",
-                "median_winter_peak_change_pct", "transmission_capacity_change_pct"]]
+                "median_winter_peak_change_pct", "transformer_capacity_change_pct"]]
     print(show.to_string(index=False))
     # Typical year: median over years of the summer peak increase per 1 C, with the range across years.
     g = per_year.groupby(["zone", "model"])
@@ -225,8 +227,8 @@ def figures(out: pd.DataFrame) -> None:
             ax.plot(s["warming_c"], s["peak_1in10_change_pct"], color=color, ls=ls, lw=2, marker="o", ms=4,
                     label=label)
         s5 = out[(out["zone"] == zone) & (out["model"] == "M5")]
-        ax.plot(s5["warming_c"], s5["transmission_capacity_change_pct"], color="#52514e", lw=1.5, ls=":",
-                label="Transmission capacity (Meier et al. 2024 rate)")
+        ax.plot(s5["warming_c"], s5["transformer_capacity_change_pct"], color="#52514e", lw=1.5, ls=":",
+                label="Substation transformer capacity (Meier et al. 2024 rate)")
         ax.axhline(0, color="#9a9994", lw=1)
         last = s5.iloc[-1]
         ax.annotate(f"+{last['peak_1in10_change_mw']:,.0f} MW", (3, last["peak_1in10_change_pct"]),

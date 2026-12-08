@@ -25,7 +25,7 @@ together use about 56% of the state's electricity (2015–2025).
 
 ![Load vs temperature](figures/load_vs_temperature.png)
 
-**3. With today's grid, +3 °C raises the 1-in-10-year peak (model M5) by about 12% in NYC (+1,290 MW), 17% on Long Island (+970 MW), and 10% in Central NY (+270 MW)**, and today's 1-in-10-year peak would be exceeded on about 3–4 days per year (2.7 on Long Island to 4.2 in Central NY), up from about 0.1 today. Over the same warming, transmission capacity falls about 2% (rate from Meier et al. 2024). In any single year, weather 1 °C warmer would have raised that year's summer (June–August) peak by about 410 MW in NYC (4.0%), 300 MW on Long Island (5.7%) and 90 MW in Central NY (3.4%) (model M5, median over the past weather years; `results/summer_peak_per_c.csv`).
+**3. With today's grid, +3 °C raises the 1-in-10-year peak (model M5) by about 12% in NYC (+1,290 MW), 17% on Long Island (+970 MW), and 10% in Central NY (+270 MW)**, and today's 1-in-10-year peak would be exceeded on about 3–4 days per year (2.7 on Long Island to 4.2 in Central NY), up from about 0.1 today. Over the same warming, substation transformer capacity falls about 2% (rate from Meier et al. 2024). In any single year, weather 1 °C warmer would have raised that year's summer (June–August) peak by about 410 MW in NYC (4.0%), 300 MW on Long Island (5.7%) and 90 MW in Central NY (3.4%) (model M5, median over the past weather years; `results/summer_peak_per_c.csv`).
 
 ![Projected peaks](figures/projected_peaks.png)
 

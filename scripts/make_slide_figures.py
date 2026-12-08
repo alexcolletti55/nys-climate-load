@@ -174,10 +174,11 @@ def fig_projections():
         ax.annotate(f"{NM[z]} +{last.peak_1in10_change_pct:.0f}%", (3, last.peak_1in10_change_pct),
                     xytext=(8, 0), textcoords="offset points", va="center", fontsize=13, color=ZC[z])
     tr = p[(p.zone == "J") & (p.model == "M5")]
-    ax.plot(tr.warming_c, tr.transmission_capacity_change_pct, color=INK2, lw=2, ls=":")
-    ax.annotate("Transmission\ncapacity −2%", (3, -0.68 * 3), xytext=(8, 0), textcoords="offset points",
-                va="center", ha="left", fontsize=12, color=INK2)
-    ax.set_ylim(-4.5, 19)
+    ax.plot(tr.warming_c, tr.transformer_capacity_change_pct, color=INK2, lw=2, ls=":")
+    ax.annotate("Transformer\ncapacity −2%", (3, -0.68 * 3), xytext=(8, -2), textcoords="offset points",
+                va="top", ha="left", fontsize=12, color=INK2)
+    ax.set_ylim(-7, 19)
+    ax.set_yticks([0, 5, 10, 15])
     ax.axhline(0, color="#9a9994", lw=1)
     ax.set_title("1-in-10-year peak load", loc="left")
     ax.set_ylabel("Change from today (%)")
@@ -201,7 +202,7 @@ def fig_projections():
         ax.set_xlabel("Warming added to past weather (°C)")
         grid(ax)
     fig.text(0.01, 0.005, "Lines: model M5, today's grid; past weather (2005–2025; C: 2002–2025) warmed at constant RH.\n"
-             "Shading: 95% range of 1,000 coefficient draws. Dotted: transmission capacity (−0.68%/°C).",
+             "Shading: 95% range of 1,000 coefficient draws. Dotted: substation transformer capacity (−0.68%/°C).",
              fontsize=11, color=INK2)
     fig.tight_layout(rect=(0, 0.11, 1, 1))
     fig.savefig(OUT / "projections.png", dpi=220, facecolor="white")

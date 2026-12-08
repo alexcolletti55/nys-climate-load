@@ -86,7 +86,7 @@ percentiles over 1,000 draws of the model coefficients.
 | `days_above_today_1in10` | average days per year above today's (0 °C) 1-in-10-year peak |
 | `peak_1in10_change_mw` / `_pct` | change in the 1-in-10-year peak vs. 0 °C |
 | `median_winter_peak_change_mw` / `_pct` | change in the median winter peak vs. 0 °C |
-| `transmission_capacity_change_pct` | illustrative loss of transmission capacity at that warming (0.68% per °C; Meier et al. 2024) |
+| `transformer_capacity_change_pct` | illustrative loss of substation power transformer capacity at that warming (0.38% per °F = 0.68% per °C; Meier et al. 2024, section 3.2.1.1) |
 
 ## summer_peak_per_c.csv
 From `scripts/projections.py`. One row per zone, model and past weather year: how much higher
