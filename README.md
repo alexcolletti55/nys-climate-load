@@ -25,7 +25,7 @@ together use about 56% of the state's electricity (2015–2025).
 
 ![Load vs temperature](figures/load_vs_temperature.png)
 
-**3. With today's grid, +3 °C raises the 1-in-10-year peak (model M5) by about 12% in NYC (+1,290 MW), 17% on Long Island (+970 MW), and 10% in Central NY (+270 MW)**, and today's 1-in-10-year peak would be exceeded on about 3–4 days per year (2.7 on Long Island to 4.2 in Central NY), up from about 0.1 today. Over the same warming, transmission capacity falls about 2% (rate from Meier et al. 2024). At the summer warming rate already observed at each station (0.33–0.52 °C per decade, depending on the period), the 1-in-10-year peak grows by about 15–17 MW per year in NYC, 11–14 MW on Long Island and 3–5 MW in Central NY (model M5, warming alone with today's grid; `results/peak_growth_per_year.csv`).
+**3. With today's grid, +3 °C raises the 1-in-10-year peak (model M5) by about 12% in NYC (+1,290 MW), 17% on Long Island (+970 MW), and 10% in Central NY (+270 MW)**, and today's 1-in-10-year peak would be exceeded on about 3–4 days per year (2.7 on Long Island to 4.2 in Central NY), up from about 0.1 today. Over the same warming, transmission capacity falls about 2% (rate from Meier et al. 2024). In any single year, weather 1 °C warmer would have raised that year's summer (June–August) peak by about 410 MW in NYC (4.0%), 300 MW on Long Island (5.7%) and 90 MW in Central NY (3.4%) (model M5, median over the past weather years; `results/summer_peak_per_c.csv`).
 
 ![Projected peaks](figures/projected_peaks.png)
 
@@ -33,7 +33,7 @@ together use about 56% of the state's electricity (2015–2025).
 
 ![Heat-wave snapshot](figures/heatwave_snapshot.png)
 
-Other figures: `model_comparison.png` (out-of-sample accuracy of models M1–M5), `sensitivity_over_time.png` (NYC's cooling sensitivity rose from 3.8% to 4.7% of the summer peak per °C between the 2005–09 and 2021–25 windows), `peak_frequency.png`, `mesonet_comparison.png`, `dewpoint_check.png`.
+Other figures: `model_comparison.png` (out-of-sample accuracy of models M1–M5), `sensitivity_over_time.png` (NYC's cooling sensitivity rose from 3.8% to 4.7% of the summer peak per °C between the 2005–09 and 2021–25 windows), `peak_frequency.png`, `summer_peak_per_c.png` (each year's summer peak increase per 1 °C), `mesonet_comparison.png`, `dewpoint_check.png`.
 
 ## Data: where to get it
 
@@ -99,7 +99,7 @@ of earlier steps, so any step can be re-run on its own.
 | RQ 1 | `python scripts/climate_trends.py` | `data/cleaned/` | `results/climate_*.csv`, `figures/climate_trends.png` | <1 min |
 | Data check | `python scripts/check_dewpoint.py` | `data/cleaned/` | `results/dewpoint_check_*.csv`, `figures/dewpoint_check.png` | <1 min |
 | RQ 2 | `python scripts/load_model.py` | `data/processed/` | `results/load_model_*.csv`, `load_sensitivity_over_time.csv`, 3 figures | ~1 min |
-| RQ 3 | `python scripts/projections.py` | `data/processed/`, `data/cleaned/` | `results/projections_summary.csv`, `peak_growth_per_year.csv`, 2 figures | <1 min |
+| RQ 3 | `python scripts/projections.py` | `data/processed/`, `data/cleaned/` | `results/projections_summary.csv`, `summer_peak_per_c.csv`, 3 figures | <1 min |
 | Robustness | `python scripts/mesonet_comparison.py` | `data/processed/`, `data/cleaned/` | `results/mesonet_*.csv`, 2 figures | ~1 min |
 
 \*Approximate times on a laptop. Column definitions for every table in `results/` are in [results/README.md](results/README.md).
