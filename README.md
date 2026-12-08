@@ -33,7 +33,7 @@ together use about 56% of the state's electricity (2015–2025).
 
 ![Heat-wave snapshot](figures/heatwave_snapshot.png)
 
-Other figures: `model_comparison.png` (out-of-sample accuracy of models M1–M5), `sensitivity_over_time.png` (NYC's cooling sensitivity rose from 3.8% to 4.7% of the summer peak per °C between the 2005–09 and 2021–25 windows), `peak_frequency.png`, `summer_peak_per_c.png` (each year's summer peak increase per 1 °C), `mesonet_comparison.png`, `dewpoint_check.png`.
+Other figures: `model_comparison.png` (out-of-sample accuracy of models M1–M5), `sensitivity_over_time.png` (NYC's cooling sensitivity rose from 3.8% to 4.7% of the summer peak per °C between the 2005–09 and 2021–25 windows), `peak_frequency.png`, `summer_peak_per_c.png` (each year's summer peak increase per 1 °C), `mesonet_comparison.png`, `dewpoint_check.png`. Slide-sized versions used in the presentation are in `figures/slides/`.
 
 ## Data: where to get it
 
@@ -101,6 +101,7 @@ of earlier steps, so any step can be re-run on its own.
 | RQ 2 | `python scripts/load_model.py` | `data/processed/` | `results/load_model_*.csv`, `load_sensitivity_over_time.csv`, 3 figures | ~1 min |
 | RQ 3 | `python scripts/projections.py` | `data/processed/`, `data/cleaned/` | `results/projections_summary.csv`, `summer_peak_per_c.csv`, 3 figures | <1 min |
 | Robustness | `python scripts/mesonet_comparison.py` | `data/processed/`, `data/cleaned/` | `results/mesonet_*.csv`, 2 figures | ~1 min |
+| Slides (optional) | `python scripts/make_slide_figures.py` | `results/`, `data/processed/` | `figures/slides/`: slide-sized versions of the figures used in the presentation | <1 min |
 
 \*Approximate times on a laptop. Column definitions for every table in `results/` are in [results/README.md](results/README.md).
 
