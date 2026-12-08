@@ -57,6 +57,7 @@ ZONE_STATIONS = {
 }
 # NOAA stations shown on the heat-wave snapshot.
 AIRPORTS = {"USW00014732": "LaGuardia", "USW00094728": "Central Park", "USW00004781": "Islip"}
+AIRPORT_MARKERS = {"LaGuardia": "D", "Central Park": "s", "Islip": "^"}   # one shape per NOAA station
 # Settings: an hour's zone average needs >= 60% of the zone's stations reporting;
 # years used (the Mesonet record is complete from 2018); models compared; plot styles.
 MIN_STATION_FRAC = 0.6
@@ -163,11 +164,15 @@ def evaluate(versions: dict, zone: str) -> list[dict]:
 def fig_comparison(res: pd.DataFrame, out: Path) -> None:
     """Figure: airport vs Mesonet for M5 (sensitivity, test error on all days and top-5% days)."""
     r = res[res["model"] == "M5"]
-    panels = [("cooling_sensitivity_pct_of_summer_peak", "Cooling sensitivity, M5 (% of summer peak per °C)", True),
-              ("test_rmse_pct_of_mean_peak", "Test error, all days (RMSE, % of mean peak)", False),
-              ("test_top5pct_days_rmse_pct", "Test error, top 5% days (RMSE, % of their mean)", False)]
+    # (column, panel title, x-axis label, draw 95% CI?)
+    panels = [("cooling_sensitivity_pct_of_summer_peak", "Cooling sensitivity (model M5)",
+               "% of mean summer daily peak per °C", True),
+              ("test_rmse_pct_of_mean_peak", "Test error, all days (lower is better)",
+               "RMSE, % of mean daily peak", False),
+              ("test_top5pct_days_rmse_pct", "Test error, 5% highest-load days (lower is better)",
+               "RMSE, % of those days' mean peak", False)]
     fig, axes = plt.subplots(1, 3, figsize=(13, 3.6), sharey=True)
-    for ax, (col, title, ci) in zip(axes, panels):
+    for ax, (col, title, xlabel, ci) in zip(axes, panels):
         for i, zone in enumerate(L.ZONES):
             for k, version in enumerate(["Airport", "Mesonet"]):
                 row = r[(r["zone"] == zone) & (r["version"] == version)].iloc[0]
@@ -177,14 +182,21 @@ def fig_comparison(res: pd.DataFrame, out: Path) -> None:
                     ax.errorbar(row[col], y, xerr=row["cooling_sensitivity_pct_ci95_halfwidth"], fmt="none", ecolor=color, lw=1.5)
                 ax.scatter(row[col], y, color=color, marker=marker, s=45, zorder=3,
                            label=version if i == 0 else None)
-        ax.set_yticks(range(len(L.ZONES)), [f"Zone {z}" for z in L.ZONES])
+        ax.set_yticks(range(len(L.ZONES)), [f"Zone {z}\n{L.ZONES[z].split(' (')[0]}" for z in L.ZONES])
         ax.set_title(title, loc="left", fontsize=9.5)
+        ax.set_xlabel(xlabel, fontsize=9, color="#52514e")
         L.style(ax)
         ax.grid(axis="x", color="#e4e3df", lw=0.6)
     axes[0].invert_yaxis()
-    axes[0].legend(frameon=False, fontsize=8, loc="lower right")
-    fig.text(0.5, 0.01, "Same days for both versions (2018-2025). Sensitivity: full-sample fit with 95% CI; "
-             "test error: trained 2018-2022, tested 2023-2025. Lower error is better.",
+    axes[0].set_ylabel("NYISO load zone", fontsize=9, color="#52514e")
+    handles = [plt.Line2D([], [], color=VERSION_STYLE["Airport"][0], marker=VERSION_STYLE["Airport"][1], ls="",
+                          label="Airport station"),
+               plt.Line2D([], [], color=VERSION_STYLE["Mesonet"][0], marker=VERSION_STYLE["Mesonet"][1], ls="",
+                          label="Mesonet zone average"),
+               plt.Line2D([], [], color="#52514e", lw=1.5, label="95% CI")]
+    axes[0].legend(handles=handles, frameon=False, fontsize=8, loc="lower right")
+    fig.text(0.5, 0.01, "Same days for both versions (2018-2025). Sensitivity: fit on 2018-2025 with 95% CI (Newey-West); "
+             "test error: trained 2018-2022, tested 2023-2025.",
              ha="center", fontsize=8, color="#52514e")
     fig.tight_layout(rect=(0, 0.06, 1, 1))
     fig.savefig(out, dpi=200, facecolor="white")
@@ -211,40 +223,42 @@ def fig_snapshot(zd: pd.DataFrame, out: Path) -> pd.DataFrame:
         # The day's peak hour in local time, converted to UTC to look up the observations.
         hour_local = pd.Timestamp(day["date"]) + pd.Timedelta(hours=int(day["peak_hour_local"]))
         hour_utc = hour_local.tz_localize(LOCAL_TZ).tz_convert("UTC")
-        # Mesonet stations: colored by zone and labeled with the station code.
+        # Mesonet stations: colored circles by zone (codes listed in the caption; labels would overlap).
         for s in meso_ids:
             v = meso[(meso["station"] == s) & (meso["time_utc"] == hour_utc)]["temp_c"]
             if len(v) and np.isfinite(v.iloc[0]):
                 lon, lat = stations.loc[s, "longitude"], stations.loc[s, "latitude"]
                 zone = "J" if s in ZONE_STATIONS["J"] else "K"
-                ax.scatter(lon, v.iloc[0], color=L.ZONE_COLORS[zone], s=40, zorder=3)
-                ax.annotate(s, (lon, v.iloc[0]), textcoords="offset points", xytext=(4, 4), fontsize=7, color="#52514e")
+                ax.scatter(lon, v.iloc[0], color=L.ZONE_COLORS[zone], s=40, zorder=3, edgecolor="white", lw=0.8)
                 rows.append({"date": day["date"].date(), "hour_local": int(day["peak_hour_local"]), "site": s,
                              "type": "Mesonet", "zone": zone, "longitude": lon, "temp_c": round(float(v.iloc[0]), 1)})
-        # Airports: black diamonds. Average of the H and H+1 reports, as in build_zone_daily.py.
+        # NOAA stations: black, one marker shape each (see legend). Average of the H and H+1 reports,
+        # as in build_zone_daily.py.
         for sid, name in AIRPORTS.items():
             a = air[(air["station"] == sid) & air["time_utc"].isin([hour_utc, hour_utc + pd.Timedelta("1h")])]["temp_c"]
             if len(a):
                 lon = air_lonlat[sid][0]
                 t = float(a.mean())
-                ax.scatter(lon, t, color="#0b0b0b", marker="D", s=40, zorder=4)
-                ax.annotate(name, (lon, t), textcoords="offset points", xytext=(-6, -3), ha="right",
-                            fontsize=7, color="#0b0b0b", fontweight="bold")
+                ax.scatter(lon, t, color="#0b0b0b", marker=AIRPORT_MARKERS[name], s=55, zorder=4,
+                           edgecolor="white", lw=0.8)
                 rows.append({"date": day["date"].date(), "hour_local": int(day["peak_hour_local"]), "site": name,
                              "type": "Airport", "zone": "J" if sid != "USW00004781" else "K",
                              "longitude": lon, "temp_c": round(t, 1)})
-        ax.set_title(f"{day['date']:%b %d, %Y}, {int(day['peak_hour_local'])}:00  "
+        h = int(day["peak_hour_local"])
+        ax.set_title(f"{day['date']:%b %d, %Y}, {h}:00-{h + 1}:00 EDT  "
                      f"(NYC peak {day['peak_mw']:,.0f} MW)", loc="left", fontsize=9.5)
-        ax.set_xlabel("Longitude (west → east)", fontsize=9, color="#52514e")
+        ax.set_xlabel("Longitude (°), west → east", fontsize=9, color="#52514e")
         L.style(ax)
-    axes[0].set_ylabel("Temperature at NYC peak hour (°C)", fontsize=9, color="#52514e")
-    handles = [plt.Line2D([], [], color=L.ZONE_COLORS["J"], marker="o", ls="", label="Mesonet, NYC (zone J)"),
-               plt.Line2D([], [], color=L.ZONE_COLORS["K"], marker="o", ls="", label="Mesonet, Long Island (zone K)"),
-               plt.Line2D([], [], color="#0b0b0b", marker="D", ls="", label="Airport / Central Park")]
-    axes[0].legend(handles=handles, frameon=False, fontsize=7.5, loc="lower left")
-    fig.text(0.5, 0.005, "NYC's three highest-load days, 2018-2025. Sources: NYS Mesonet (Brotzge et al. 2020), "
-             "NOAA GHCNh, NYISO.", ha="center", fontsize=8, color="#52514e")
-    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    axes[0].set_ylabel("2-m air temperature at NYC peak hour (°C)", fontsize=9, color="#52514e")
+    handles = [plt.Line2D([], [], color=L.ZONE_COLORS["J"], marker="o", ls="", label="Mesonet station, NYC (zone J)"),
+               plt.Line2D([], [], color=L.ZONE_COLORS["K"], marker="o", ls="", label="Mesonet station, Long Island (zone K)")]
+    handles += [plt.Line2D([], [], color="#0b0b0b", marker=m, ls="", label=f"NOAA: {n}")
+                for n, m in AIRPORT_MARKERS.items()]
+    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 1.0), ncol=5, frameon=False, fontsize=8)
+    fig.text(0.5, 0.005, "NYC's three highest-load days, 2018-2025; each point is one station's mean temperature over the "
+             "peak hour.\nMesonet stations: J = BKLN, BRON, MANH, QUEE, STAT; K = WANT, STON, SOUT. "
+             "Sources: NYS Mesonet (Brotzge et al. 2020), NOAA GHCNh, NYISO.", ha="center", fontsize=8, color="#52514e")
+    fig.tight_layout(rect=(0, 0.07, 1, 0.93))
     fig.savefig(out, dpi=200, facecolor="white")
     plt.close(fig)
     return pd.DataFrame(rows)

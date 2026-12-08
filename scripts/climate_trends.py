@@ -72,6 +72,15 @@ LABELS = {
     "humid_hours": "Hours with dewpoint ≥ 70 °F",
     "jja_dewpoint_c": "Summer (JJA) mean dewpoint (°C)",
 }
+# Y-axis label for each panel (what one point on the thin line is, with units).
+YLABELS = {
+    "cdd_c": "°C-days per year",
+    "hdd_c": "°C-days per year",
+    "hot_days": "Days per year",
+    "warm_nights": "Nights per year",
+    "humid_hours": "Hours per year",
+    "jja_dewpoint_c": "Mean dewpoint (°C)",
+}
 # Figure: the three study-zone stations. Colors are the first three slots of a
 # colorblind-validated categorical palette (blue, orange, aqua).
 FIG_STATIONS = [("USW00014732", "#2a78d6"), ("USW00004781", "#eb6834"), ("USW00014771", "#1baf7a")]
@@ -186,6 +195,7 @@ def make_figure(annual: pd.DataFrame, trends: pd.DataFrame, out: Path) -> None:
                 ax.plot(xs, ys, color=color, lw=2.5, ls="-" if t["mk_p"] < 0.05 else ":")
         # Panel styling: title, light gridlines, no top/right borders, gray axes.
         ax.set_title(LABELS[metric], fontsize=10, loc="left", color="#0b0b0b")
+        ax.set_ylabel(YLABELS[metric], fontsize=9, color="#52514e")
         ax.grid(axis="y", color="#e4e3df", lw=0.6)
         for side in ("top", "right"):
             ax.spines[side].set_visible(False)
@@ -194,23 +204,27 @@ def make_figure(annual: pd.DataFrame, trends: pd.DataFrame, out: Path) -> None:
         ax.tick_params(colors="#52514e", labelsize=8)
         ax.tick_params(labelbottom=True)   # show years on every panel
         ax.set_xticks(range(1970, 2030, 10))
+    for ax in axes[-1]:                      # x-axis label on the bottom row (years are shared)
+        ax.set_xlabel("Year", fontsize=9, color="#52514e")
     # Two legends: station colors on the first row, trend-line meaning on the second.
     station_handles = [plt.Line2D([], [], color=c, lw=2.5, label=f"{STATIONS[s][0]} (zone {STATIONS[s][1]})")
                        for s, c in FIG_STATIONS]
-    style_handles = [plt.Line2D([], [], color="#0b0b0b", lw=2.5, ls="-",
+    style_handles = [plt.Line2D([], [], color="#0b0b0b", lw=1, alpha=0.55,
+                                label="Thin line = one value per year (each year's total or average)"),
+                     plt.Line2D([], [], color="#0b0b0b", lw=2.5, ls="-",
                                 label="Solid trend line = significant trend (Mann-Kendall p < 0.05)"),
                      plt.Line2D([], [], color="#0b0b0b", lw=2.5, ls=":",
                                 label="Dotted trend line = NOT significant (p \u2265 0.05)")]
     leg1 = fig.legend(handles=station_handles, loc="upper center", bbox_to_anchor=(0.5, 0.995),
                       ncol=3, frameon=False, fontsize=9.5)
     fig.add_artist(leg1)
-    fig.legend(handles=style_handles, loc="upper center", bbox_to_anchor=(0.5, 0.965), ncol=2,
+    fig.legend(handles=style_handles, loc="upper center", bbox_to_anchor=(0.5, 0.965), ncol=1,
                frameon=True, edgecolor="#e4e3df", fontsize=9.5, handlelength=3,
-               title="Trend lines (Sen's slope)", title_fontsize=9.5)
-    fig.text(0.5, 0.01, "Thin lines: annual values. Thick lines: Sen's slope trend. Daily indicators 1964-2025; "
-             "dewpoint indicators 1973-2025. Source: NOAA GHCN-Daily and GHCNh.",
+               title="Line styles (thick lines = Sen's slope trend)", title_fontsize=9.5)
+    fig.text(0.5, 0.01, "Thin lines: annual values (1964-2025 from daily Tmax/Tmin; 1973-2025 from hourly dewpoint). "
+             "Thick lines: Sen's slope trend. Source: NOAA GHCN-Daily and GHCNh.",
              ha="center", fontsize=8, color="#52514e")
-    fig.tight_layout(rect=(0, 0.03, 1, 0.90))
+    fig.tight_layout(rect=(0, 0.03, 1, 0.86))
     fig.savefig(out, dpi=200, facecolor="white")
     plt.close(fig)
 

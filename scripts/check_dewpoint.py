@@ -130,9 +130,14 @@ def main() -> None:
     for col in ["LaGuardia", "Islip", "Central Park", "Upstate mean"]:
         s = anom[col].dropna()
         ax.plot(s.index, s.values, color=COLORS[col], lw=2 if col != "Upstate mean" else 1.5,
-                ls="-" if col != "Upstate mean" else "--", label=col)
-    ax.set_title("(a) Summer (JJA) mean dewpoint anomaly vs. 1997-2025 mean (°C)", loc="left", fontsize=10)
-    ax.legend(frameon=False, fontsize=8, ncol=4, loc="upper left")
+                ls="-" if col != "Upstate mean" else "--",
+                label="Upstate mean (Albany, Syracuse, Buffalo)" if col == "Upstate mean" else col)
+    ax.set_title("(a) Summer (June-August) mean dewpoint anomaly vs. each station's 1997-2025 mean",
+                 loc="left", fontsize=10)
+    ax.set_ylabel("Anomaly (°C)", fontsize=9, color="#52514e")
+    ax.set_ylim(top=ax.get_ylim()[1] + 0.8)  # headroom for the legend
+    ax.legend(frameon=True, facecolor="white", edgecolor="none", framealpha=0.9, fontsize=8, ncol=4,
+              loc="upper left")
 
     ax = axes[1]
     for col, c in zip(diffs.columns, ["LaGuardia", "Islip"]):
@@ -141,17 +146,27 @@ def main() -> None:
         ax.plot(s.index.to_timestamp(), s.rolling(12, min_periods=9).mean(), color=COLORS[c], lw=2, label=col)
     ax.axhline(0, color="#9a9994", lw=1)
     ax.axvspan(pd.Timestamp("2006-01-01"), pd.Timestamp("2012-12-31"), color="#e4e3df", alpha=0.6, lw=0)
-    ax.set_title("(b) Monthly dewpoint difference vs. Central Park, seasonal cycle removed (°C); "
-                 "thick = 12-month mean, shaded = 2006-2012", loc="left", fontsize=10)
-    ax.legend(frameon=False, fontsize=8, loc="lower left")
+    ax.set_title("(b) Monthly dewpoint difference vs. Central Park, seasonal cycle removed",
+                 loc="left", fontsize=10)
+    ax.set_ylabel("Difference (°C)", fontsize=9, color="#52514e")
+    from matplotlib.patches import Patch
+    handles, labels = ax.get_legend_handles_labels()
+    labels = [f"{lab} (thick: 12-month running mean)" for lab in labels]
+    handles += [plt.Line2D([], [], color="#9a9994", lw=0.8), Patch(color="#e4e3df", lw=0)]
+    labels += ["Thin lines: monthly values", "Gray band: 2006-2012 period under examination"]
+    ax.set_ylim(bottom=ax.get_ylim()[0] - 0.6)  # room for the legend below the data
+    ax.legend(handles, labels, frameon=True, facecolor="white", edgecolor="none", framealpha=0.9,
+              fontsize=8, loc="lower left")
 
     ax = axes[2]
     for col, c in zip(meso_diffs.columns, MESONET_PAIRS):
         s = meso_diffs[col].dropna()
         ax.plot(s.index.to_timestamp(), s.values, color=COLORS[c], lw=1.5, marker="o", ms=3, label=col)
     ax.axhline(0, color="#9a9994", lw=1)
-    ax.set_title("(c) Monthly mean dewpoint, airport minus nearby NYS Mesonet station(s) (°C)", loc="left", fontsize=10)
-    ax.legend(frameon=False, fontsize=8, ncol=3, loc="lower left")
+    ax.set_title("(c) Monthly mean dewpoint, airport minus nearby NYS Mesonet station(s)", loc="left", fontsize=10)
+    ax.set_ylabel("Difference (°C)", fontsize=9, color="#52514e")
+    ax.legend(frameon=True, facecolor="white", edgecolor="none", framealpha=0.9, fontsize=8, ncol=3,
+              loc="lower left")
 
     for ax in axes:
         ax.grid(axis="y", color="#e4e3df", lw=0.6)
@@ -160,7 +175,9 @@ def main() -> None:
         for side in ("left", "bottom"):
             ax.spines[side].set_color("#9a9994")
         ax.tick_params(colors="#52514e", labelsize=8)
-    fig.text(0.5, 0.005, "Sources: NOAA GHCNh; NYS Mesonet (Brotzge et al. 2020). Months need >= 90% valid hours.",
+        ax.set_xlabel("Year", fontsize=9, color="#52514e")
+    fig.text(0.5, 0.005, "Dewpoint at 2 m, monthly means of hourly data (UTC); a month needs >= 90% valid hours. "
+             "Sources: NOAA GHCNh; NYS Mesonet (Brotzge et al. 2020).",
              ha="center", fontsize=8, color="#52514e")
     fig.tight_layout(rect=(0, 0.02, 1, 1))
     fig.savefig(FIGURES / "dewpoint_check.png", dpi=200, facecolor="white")

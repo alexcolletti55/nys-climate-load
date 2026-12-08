@@ -282,6 +282,9 @@ def sensitivity_over_time(data, coef) -> pd.DataFrame:
             est, lo, hi, pct, pct_ci = sustained(res, names, summer_peak)
             rows.append({"zone": zone, "window": f"{start}-{start + WINDOW_YEARS - 1}",
                          "center_year": start + WINDOW_YEARS // 2, "n_days": len(w),
+                         # The window's average June-August daily peak: the denominator of the % column,
+                         # so readers can see whether a % change comes from MW/C or from the baseline.
+                         "mean_summer_daily_peak_mw": round(summer_peak, 0),
                          "cooling_sensitivity_mw_per_c": round(est, 1), "cooling_sensitivity_ci95_low": round(lo, 1),
                          "cooling_sensitivity_ci95_high": round(hi, 1), "cooling_sensitivity_pct_of_summer_peak": round(pct, 2),
                          "cooling_sensitivity_pct_ci95_halfwidth": round(pct_ci, 2)})
@@ -306,7 +309,8 @@ def fig_load_vs_temperature(data, coef, out):
         d = data[(data["zone"] == zone) & data["year"].between(*FIT_YEARS)].reset_index(drop=True)
         c = coef[(coef["zone"] == zone) & (coef["model"] == "M1")].iloc[0]
         params = (c["cooling_balance_point_c"], c["heating_balance_point_c"], None)
-        ax.scatter(d["tmean_c"], d["peak_mw"], s=4, color=ZONE_COLORS[zone], alpha=0.25, lw=0)
+        ax.scatter(d["tmean_c"], d["peak_mw"], s=4, color=ZONE_COLORS[zone], alpha=0.25, lw=0,
+                   label="One day (2015-2025)")
         # Fitted curve ('partial dependence'): for each temperature T on the grid, pretend every
         # day had today's and yesterday's temperature = T, predict, and average. This shows the
         # temperature effect with month, weekday and trend effects averaged out.
@@ -322,15 +326,21 @@ def fig_load_vs_temperature(data, coef, out):
                 curve.append(res.predict(design(dd, model, *params)[names]).mean())
             ax.plot(grid, curve, color=color, lw=2, ls=ls, label=label)
         for x in params[:2]:
-            ax.axvline(x, color="#9a9994", lw=1, ls=":")
+            ax.axvline(x, color="#9a9994", lw=1, ls=":",
+                       label="Balance points (heating Th, cooling Tc)" if x == params[0] else None)
         ax.set_title(f"Zone {zone}: {ZONES[zone]}", loc="left", fontsize=10)
         ax.set_xlabel("Daily mean temperature (°C)", fontsize=9, color="#52514e")
+        # Each zone has its own load scale, so every panel gets its own y label.
+        ax.set_ylabel("Daily peak load (MW)", fontsize=9, color="#52514e")
         style(ax)
-    axes[0].set_ylabel("Daily peak load (MW)", fontsize=9, color="#52514e")
-    axes[0].legend(frameon=False, fontsize=8, loc="upper left")
-    fig.text(0.5, 0.005, "Points: days 2015-2025 (outages and COVID lockdown excluded). Dotted lines: fitted "
-             "heating and cooling balance points. Sources: NYISO, NOAA GHCNh.", ha="center", fontsize=8, color="#52514e")
-    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    # One shared legend above the panels so it doesn't cover the balance-point lines.
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 1.0), ncol=4, frameon=False,
+               fontsize=8, markerscale=3)
+    fig.text(0.5, 0.005, "Points: one per day, daily peak load vs. daily mean temperature (local calendar days, "
+             "2015-2025; outages and COVID lockdown excluded). Lines: model fits with calendar effects averaged out. "
+             "Sources: NYISO, NOAA GHCNh.", ha="center", fontsize=8, color="#52514e")
+    fig.tight_layout(rect=(0, 0.04, 1, 0.93))
     fig.savefig(out, dpi=200, facecolor="white")
     plt.close(fig)
 
@@ -340,23 +350,28 @@ def fig_model_comparison(val, out):
     shades = {"M1": "#0b0b0b", "M2": "#52514e", "M3": "#9a9994", "M4": "#6250d6", "M5": "#6250d6"}
     markers = {"M1": "o", "M2": "s", "M3": "^", "M4": "D", "M5": "P"}
     models = list(shades)
+    names = {"M1": "M1: temperature only", "M2": "M2: + dewpoint", "M3": "M3: heat index",
+             "M4": "M4: curved cooling", "M5": "M5: curved + dewpoint"}
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.6), sharey=True)
-    for ax, col, title in zip(axes, ["test_rmse_pct_of_mean_peak", "test_top5pct_days_rmse_mw"],
-                              ["All test days: RMSE (% of mean peak)", "Top 5% load days: RMSE (MW)"]):
+    for ax, col, title, xlabel in zip(axes, ["test_rmse_pct_of_mean_peak", "test_top5pct_days_rmse_mw"],
+                                      ["All test days", "5% highest-load test days"],
+                                      ["RMSE, % of mean daily peak", "RMSE (MW)"]):
         for i, zone in enumerate(ZONES):
             for k, model in enumerate(models):
                 v = val[(val["zone"] == zone) & (val["model"] == model)][col].iloc[0]
                 ax.scatter(v, i + (k - 2) * 0.14, color=shades[model], marker=markers[model], s=45,
-                           label=model if i == 0 else None, zorder=3)
-        ax.set_yticks(range(len(ZONES)), [f"Zone {z}" for z in ZONES])
+                           label=names[model] if i == 0 else None, zorder=3)
+        ax.set_yticks(range(len(ZONES)), [f"Zone {z}\n{ZONES[z].split(' (')[0]}" for z in ZONES])
         ax.set_title(title, loc="left", fontsize=10)
+        ax.set_xlabel(xlabel, fontsize=9, color="#52514e")
         style(ax)
         ax.grid(axis="x", color="#e4e3df", lw=0.6)
     axes[0].invert_yaxis()
+    axes[0].set_ylabel("NYISO load zone", fontsize=9, color="#52514e")
     axes[1].legend(frameon=False, fontsize=8, loc="center left", bbox_to_anchor=(1.01, 0.5),
-                   title="M1 temp\nM2 +dewpoint\nM3 heat index\nM4 curved\nM5 curved+dewpoint",
-                   title_fontsize=7)
-    fig.text(0.5, 0.01, "Trained on 2015-2021, tested on 2022-2025 (lower is better).",
+                   title="Model", title_fontsize=8)
+    fig.text(0.5, 0.01, "Each marker: one model's prediction error for 2022-2025 after fitting on 2015-2021 "
+             "(lower is better).",
              ha="center", fontsize=8, color="#52514e")
     fig.tight_layout(rect=(0, 0.06, 1, 1))
     fig.savefig(out, dpi=200, facecolor="white")
@@ -373,13 +388,19 @@ def fig_sensitivity(sens, out):
                         color=ZONE_COLORS[zone], alpha=0.15, lw=0)
         ax.plot(s["center_year"], s["cooling_sensitivity_pct_of_summer_peak"], color=ZONE_COLORS[zone], lw=2,
                 marker="o", ms=4, label=f"Zone {zone}: {ZONES[zone]}")
-    ax.set_title("Cooling sensitivity of daily peak load, rolling 5-year windows (% of summer peak per °C)",
+    ax.set_title("Cooling sensitivity of daily peak load, rolling 5-year windows (model M1)",
                  loc="left", fontsize=10)
     ax.set_xlabel("Center year of 5-year window", fontsize=9, color="#52514e")
+    ax.set_ylabel("% of mean summer daily peak per °C", fontsize=9, color="#52514e")
     ax.set_xticks(range(2004, 2025, 2))
-    ax.legend(frameon=False, fontsize=8)
+    from matplotlib.patches import Patch
+    handles, labels = ax.get_legend_handles_labels()
+    handles.append(Patch(color="#9a9994", alpha=0.3, lw=0))
+    labels.append("Shading: 95% CI (Newey-West)")
+    ax.legend(handles, labels, frameon=False, fontsize=8)
     style(ax)
-    fig.text(0.5, 0.005, "Model M1 with full-sample balance points; shaded = 95% CI (Newey-West).",
+    fig.text(0.5, 0.005, "Each point: M1 refit on one 5-year window, plotted at its center year; balance points "
+             "held at their 2015-2025 values.",
              ha="center", fontsize=8, color="#52514e")
     fig.tight_layout(rect=(0, 0.04, 1, 1))
     fig.savefig(out, dpi=200, facecolor="white")

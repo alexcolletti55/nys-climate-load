@@ -66,7 +66,9 @@ predict 2022–2025.
 
 ## load_sensitivity_over_time.csv
 M1 refitted in rolling 5-year windows (balance points held at the full-sample values).
-`window` = years used, `center_year` = middle year; the `cooling_sensitivity_*` columns are
+`window` = years used, `center_year` = middle year, `mean_summer_daily_peak_mw` = that window's
+average June–August daily peak (the denominator of the % column, so a change in the % can be
+traced to the MW sensitivity or to the baseline peak); the `cooling_sensitivity_*` columns are
 defined as above.
 
 ## projections_summary.csv

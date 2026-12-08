@@ -198,12 +198,18 @@ def figures(out: pd.DataFrame) -> None:
         ax.annotate(f"+{last['peak_1in10_change_mw']:,.0f} MW", (3, last["peak_1in10_change_pct"]),
                     textcoords="offset points", xytext=(-8, 8), ha="right", fontsize=8, color="#0b0b0b")
         ax.set_title(f"Zone {zone}: {L.ZONES[zone]}", loc="left", fontsize=10)
-        ax.set_xticks(WARMING, [f"+{w:.0f} °C" for w in WARMING])
+        ax.set_xticks(WARMING, ["0 (today)", "+1", "+2", "+3"])
+        ax.set_xlabel("Warming added to past weather (°C)", fontsize=9, color="#52514e")
         L.style(ax)
     axes[0].set_ylabel("Change in 1-in-10-year peak load (%)", fontsize=9, color="#52514e")
-    axes[0].legend(frameon=False, fontsize=7.5, loc="upper left")
-    fig.text(0.5, 0.005, "Today's grid held fixed; past weather years warmed uniformly (constant RH). "
-             "Bands: 95% range from 1,000 coefficient draws.", ha="center", fontsize=8, color="#52514e")
+    from matplotlib.patches import Patch
+    handles, labels = axes[0].get_legend_handles_labels()
+    handles.append(Patch(color="#9a9994", alpha=0.35, lw=0))
+    labels.append("Shading: 95% range of 1,000 coefficient draws")
+    axes[0].legend(handles, labels, frameon=False, fontsize=7.5, loc="upper left")
+    fig.text(0.5, 0.005, "Today's grid held fixed; every day of past weather (J, K: 2005-2025; C: 2002-2025) warmed "
+             "uniformly at constant RH. MW label: M5 increase at +3 °C. Darker shading: M5; lighter: M1.",
+             ha="center", fontsize=8, color="#52514e")
     fig.tight_layout(rect=(0, 0.04, 1, 1))
     fig.savefig(FIGURES / "projected_peaks.png", dpi=200, facecolor="white")
     plt.close(fig)
@@ -220,15 +226,18 @@ def figures(out: pd.DataFrame) -> None:
             ax.plot(s["warming_c"], s["days_above_today_1in10"], color=color, ls=ls,
                     lw=2 if model == "M5" else 1.2, marker="o" if model == "M5" else None, ms=4,
                     label=f"Zone {zone}: {L.ZONES[zone]}" if model == "M5" else None)
-    ax.plot([], [], color="#52514e", ls="--", lw=1.2, label="M1 (straight line), same colors")
-    ax.set_xticks(WARMING, [f"+{w:.0f} °C" for w in WARMING])
+    ax.plot([], [], color="#52514e", ls="--", lw=1.2, label="Dashed: M1 (straight line), same colors")
+    ax.fill_between([], [], [], color="#9a9994", alpha=0.3, lw=0, label="Shading: 95% range (M5)")
+    ax.set_xticks(WARMING, ["0 (today)", "+1", "+2", "+3"])
+    ax.set_xlabel("Warming added to past weather (°C)", fontsize=9, color="#52514e")
     ax.set_title("Days per year above today's 1-in-10-year peak load", loc="left", fontsize=10)
     ax.set_ylabel("Days per year", fontsize=9, color="#52514e")
     ax.legend(frameon=False, fontsize=8, loc="upper left")
     L.style(ax)
-    fig.text(0.5, 0.005, "Solid: M5 (curved + dewpoint) with 95% range; dashed: M1.", ha="center",
+    fig.text(0.5, 0.005, "Solid lines: M5 (curved + dewpoint). Threshold: each zone's 1-in-10-year peak today.\n"
+             "Shading: 2.5th-97.5th percentile of 1,000 coefficient draws.", ha="center",
              fontsize=8, color="#52514e")
-    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
     fig.savefig(FIGURES / "peak_frequency.png", dpi=200, facecolor="white")
     plt.close(fig)
 
